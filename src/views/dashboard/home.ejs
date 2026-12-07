@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="app-layout">
+    <%- include('../partials/sidebar', { active, user }) %>
+
+    <main class="main-content">
+      <h1>Dashboard</h1>
+      <p class="subtitle">Welcome back, <strong><%= user.name %></strong>.</p>
+
+      <div class="stats">
+        <div class="stat-card">
+          <span class="stat-number"><%= stats.totalUsers %></span>
+          <span class="stat-label">Total users</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-number"><%= stats.patients %></span>
+          <span class="stat-label">Patients</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-number"><%= stats.doctors %></span>
+          <span class="stat-label">Doctors</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-number"><%= stats.admins %></span>
+          <span class="stat-label">Admins</span>
+        </div>
+      </div>
+
+      <h2>Doctors (<%= doctors.length %>)</h2>
+      <% if (doctors.length === 0) { %>
+        <p class="subtitle">No doctors yet. Promote a user from User Management.</p>
+      <% } else { %>
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>User ID</th>
+                <th>Name</th>
+                <th>Specialization</th>
+                <th>Experience</th>
+                <th>Fee</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% doctors.forEach(function (d) { %>
+                <tr>
+                  <td><%= d.user_id %></td>
+                  <td><%= d.name %></td>
+                  <td><%= d.specialization %></td>
+                  <td><%= d.experience_years %> yrs</td>
+                  <td><%= d.consultation_fee %></td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,5 +1,8 @@
 const authService = require("../services/authService");
 const userModel = require("../models/userModel");
+const doctorModel = require("../models/doctorModel");
+const doctorService = require("../services/doctorService");
+const userService = require("../services/userService");
 const jwt = require("jsonwebtoken");
 
 const cookieOptions = {
@@ -88,19 +91,181 @@ const login = async (req, res) => {
   }
 };
 
+// Loads the logged-in user from the DB. Returns null (and clears the
+// cookie) if the user no longer exists.
+const loadCurrentUser = async (req, res) => {
+  const user = await userModel.findUserById(req.user.id);
+
+  if (!user) {
+    res.clearCookie("token", cookieOptions);
+  }
+
+  return user;
+};
+
+// GET /dashboard  -> overview (stats + doctors)
 const dashboard = async (req, res) => {
   try {
-    const user = await userModel.findUserById(req.user.id);
+    const user = await loadCurrentUser(req, res);
+    if (!user) return res.redirect("/login");
 
-    if (!user) {
-      res.clearCookie("token", cookieOptions);
-      return res.redirect("/login");
-    }
+    const users = await userModel.findAllUsers();
+    const doctors = await doctorModel.findAllDoctors();
 
-    return res.render("dashboard/patient", { user });
+    return res.render("dashboard/home", {
+      user,
+      active: "dashboard",
+      stats: {
+        totalUsers: users.length,
+        patients: users.filter((u) => u.role === "patient").length,
+        doctors: doctors.length,
+        admins: users.filter((u) => u.role === "admin").length,
+      },
+      doctors,
+    });
   } catch (error) {
     console.error("Dashboard error:", error.message);
     return res.status(500).send("Unable to load dashboard.");
+  }
+};
+
+// GET /dashboard/users  -> user management table
+// TEMPORARY: every logged-in user can see this and promote patients.
+// Restrict this to admins later.
+const userManagement = async (req, res) => {
+  try {
+    const user = await loadCurrentUser(req, res);
+    if (!user) return res.redirect("/login");
+
+    const allUsers = await userModel.findAllUsers();
+    const doctors = await doctorModel.findAllDoctors();
+
+    // Attach each doctor's profile to their user (null for non-doctors)
+    const doctorByUserId = new Map(doctors.map((d) => [d.user_id, d]));
+    const users = allUsers.map((u) => ({
+      ...u,
+      doctor: doctorByUserId.get(u.id) || null,
+    }));
+
+    return res.render("dashboard/users", {
+      user,
+      active: "users",
+      users,
+      message: req.query.message || null,
+      error: req.query.error || null,
+    });
+  } catch (error) {
+    console.error("User management error:", error.message);
+    return res.status(500).send("Unable to load users.");
+  }
+};
+
+// ---------- Role changes from the User Management page ----------
+// TEMPORARY: any logged-in user can change roles. Restrict to admins later.
+
+const usersRedirect = (res, type, text) =>
+  res.redirect(`/dashboard/users?${type}=${encodeURIComponent(text)}`);
+
+// Changing your own role could lock you out (e.g. the only admin demoting
+// themselves), so it is not allowed.
+const isSelf = (req) => Number(req.user.id) === Number(req.params.id);
+
+const SERVICE_ERRORS = ["User not found", "User is already a doctor"];
+
+// Any non-doctor -> doctor (opens with the doctor profile form)
+const promoteUser = async (req, res) => {
+  try {
+    if (isSelf(req)) {
+      return usersRedirect(res, "error", "You can't change your own role.");
+    }
+
+    const { specialization, qualification, bio } = req.body;
+
+    if (!specialization || !specialization.trim()) {
+      return usersRedirect(res, "error", "Specialization is required.");
+    }
+
+    await doctorService.createDoctor({
+      userId: req.params.id,
+      specialization: specialization.trim(),
+      qualification: qualification || null,
+      experienceYears: Number(req.body.experienceYears) || 0,
+      consultationFee: Number(req.body.consultationFee) || 0,
+      bio: bio || null,
+    });
+
+    return usersRedirect(res, "message", "User is now a doctor.");
+  } catch (error) {
+    console.error("Promote to doctor error:", error.message);
+
+    return usersRedirect(
+      res,
+      "error",
+      SERVICE_ERRORS.includes(error.message)
+        ? error.message
+        : "Unable to change this user's role."
+    );
+  }
+};
+
+// Any non-admin -> admin. The user must type the keyword "ADMIN" to confirm.
+// The keyword is checked here on the server too, not only in the browser.
+const promoteToAdmin = async (req, res) => {
+  try {
+    if (isSelf(req)) {
+      return usersRedirect(res, "error", "You can't change your own role.");
+    }
+
+    if (req.body.confirmation !== "ADMIN") {
+      return usersRedirect(
+        res,
+        "error",
+        'Confirmation failed. Type "ADMIN" to confirm.'
+      );
+    }
+
+    const target = await userModel.findUserById(req.params.id);
+
+    if (!target) {
+      return usersRedirect(res, "error", "User not found");
+    }
+
+    if (target.role === "admin") {
+      return usersRedirect(res, "error", "User is already an admin.");
+    }
+
+    await userService.updateUserRole({ id: target.id, role: "admin" });
+
+    return usersRedirect(res, "message", `${target.name} is now an admin.`);
+  } catch (error) {
+    console.error("Promote to admin error:", error.message);
+    return usersRedirect(res, "error", "Unable to change this user's role.");
+  }
+};
+
+// Any non-patient -> patient (simple confirm, no keyword)
+const makePatient = async (req, res) => {
+  try {
+    if (isSelf(req)) {
+      return usersRedirect(res, "error", "You can't change your own role.");
+    }
+
+    const target = await userModel.findUserById(req.params.id);
+
+    if (!target) {
+      return usersRedirect(res, "error", "User not found");
+    }
+
+    if (target.role === "patient") {
+      return usersRedirect(res, "error", "User is already a patient.");
+    }
+
+    await userService.updateUserRole({ id: target.id, role: "patient" });
+
+    return usersRedirect(res, "message", `${target.name} is now a patient.`);
+  } catch (error) {
+    console.error("Make patient error:", error.message);
+    return usersRedirect(res, "error", "Unable to change this user's role.");
   }
 };
 
@@ -120,5 +285,9 @@ module.exports = {
   register,
   login,
   dashboard,
+  userManagement,
+  promoteUser,
+  promoteToAdmin,
+  makePatient,
   logout,
 };

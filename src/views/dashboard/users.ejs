@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>User Management</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="app-layout">
+    <%- include('../partials/sidebar', { active, user }) %>
+
+    <main class="main-content">
+      <h1>User Management</h1>
+      <p class="subtitle"><%= users.length %> user(s) in the system.</p>
+
+      <% if (message) { %>
+        <div class="success-message"><%= message %></div>
+      <% } %>
+      <% if (error) { %>
+        <div class="error-message"><%= error %></div>
+      <% } %>
+
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Mobile</th>
+              <th>Role</th>
+              <th>Joined</th>
+              <th>Change role to</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% users.forEach(function (u) { %>
+              <tr class="user-row"
+                  data-id="<%= u.id %>"
+                  data-name="<%= u.name %>"
+                  data-email="<%= u.email %>"
+                  data-mobile="<%= u.mobile %>"
+                  data-role="<%= u.role %>"
+                  data-created="<%= new Date(u.created_at).toISOString() %>"
+                  data-updated="<%= u.updated_at ? new Date(u.updated_at).toISOString() : '' %>"
+                  data-doctor="<%= u.doctor ? JSON.stringify(u.doctor) : '' %>">
+                <td><%= u.id %></td>
+                <td><%= u.name %></td>
+                <td><%= u.email %></td>
+                <td><%= u.mobile %></td>
+                <td><span class="badge badge-<%= u.role %>"><%= u.role %></span></td>
+                <td><%= new Date(u.created_at).toLocaleDateString() %></td>
+                <td class="row-actions">
+                  <%# Show a button for every role except the user's current one %>
+                  <% if (u.role !== "patient") { %>
+                    <button type="button" class="btn-small btn-secondary" data-action="make-patient">Patient</button>
+                  <% } %>
+                  <% if (u.role !== "doctor") { %>
+                    <button type="button" class="btn-small" data-action="promote-doctor">Doctor</button>
+                  <% } %>
+                  <% if (u.role !== "admin") { %>
+                    <button type="button" class="btn-small btn-warning" data-action="promote-admin">Admin</button>
+                  <% } %>
+                </td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+
+  <!-- User details modal -->
+  <div class="modal-overlay" id="user-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <button type="button" class="modal-close" id="modal-close" aria-label="Close">&times;</button>
+      <h2 id="modal-title">User details</h2>
+
+      <dl class="detail-list">
+        <dt>ID</dt>
+        <dd id="m-id"></dd>
+        <dt>Name</dt>
+        <dd id="m-name"></dd>
+        <dt>Email</dt>
+        <dd id="m-email"></dd>
+        <dt>Mobile</dt>
+        <dd id="m-mobile"></dd>
+        <dt>Role</dt>
+        <dd><span id="m-role" class="badge"></span></dd>
+        <dt>Joined</dt>
+        <dd id="m-created"></dd>
+        <dt>Last updated</dt>
+        <dd id="m-updated"></dd>
+      </dl>
+
+      <!-- Shown only for doctors -->
+      <div id="m-doctor-section" hidden>
+        <h3>Doctor profile</h3>
+        <dl class="detail-list">
+          <dt>Profile ID</dt>
+          <dd id="m-profile-id"></dd>
+          <dt>Specialization</dt>
+          <dd id="m-specialization"></dd>
+          <dt>Qualification</dt>
+          <dd id="m-qualification"></dd>
+          <dt>Experience</dt>
+          <dd id="m-experience"></dd>
+          <dt>Consultation fee</dt>
+          <dd id="m-fee"></dd>
+          <dt>Bio</dt>
+          <dd id="m-bio"></dd>
+        </dl>
+      </div>
+
+      <p id="m-no-profile" class="subtitle" hidden>
+        No extra profile. Patients only have the account details above.
+      </p>
+    </div>
+  </div>
+
+  <!-- Promote to doctor modal -->
+  <div class="modal-overlay" id="doctor-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="doctor-modal-title">
+      <button type="button" class="modal-close" data-close aria-label="Close">&times;</button>
+      <h2 id="doctor-modal-title">Promote to doctor</h2>
+      <p class="subtitle">Fill in the doctor profile for <strong id="doctor-modal-name"></strong>.</p>
+
+      <form id="doctor-form" method="POST">
+        <label for="d-specialization">Specialization *</label>
+        <input type="text" id="d-specialization" name="specialization" required>
+
+        <label for="d-qualification">Qualification</label>
+        <input type="text" id="d-qualification" name="qualification">
+
+        <label for="d-experience">Experience (years)</label>
+        <input type="number" id="d-experience" name="experienceYears" min="0">
+
+        <label for="d-fee">Consultation fee</label>
+        <input type="number" id="d-fee" name="consultationFee" min="0" step="0.01">
+
+        <label for="d-bio">Bio</label>
+        <textarea id="d-bio" name="bio" rows="3"></textarea>
+
+        <button type="submit">Promote to doctor</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Change to patient: simple confirm modal -->
+  <div class="modal-overlay" id="patient-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="patient-modal-title">
+      <button type="button" class="modal-close" data-close aria-label="Close">&times;</button>
+      <h2 id="patient-modal-title">Change to patient?</h2>
+      <p class="subtitle">
+        <strong id="patient-modal-name"></strong> will lose their
+        <strong id="patient-modal-role"></strong> access and become a regular patient.
+      </p>
+
+      <form id="patient-form" method="POST">
+        <button type="submit" class="btn-danger">Yes, change to patient</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Promote to admin: confirmation modal -->
+  <div class="modal-overlay" id="admin-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title">
+      <button type="button" class="modal-close" data-close aria-label="Close">&times;</button>
+      <h2 id="admin-modal-title">Are you sure?</h2>
+      <p class="subtitle">
+        <strong id="admin-modal-name"></strong> will get full admin access.
+        Type <strong>ADMIN</strong> below to confirm.
+      </p>
+
+      <form id="admin-form" method="POST">
+        <input type="text" id="admin-confirm-input" name="confirmation"
+               placeholder="Type ADMIN" autocomplete="off">
+        <button type="submit" class="btn-danger" id="admin-confirm-btn" disabled>
+          Promote to admin
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/userModal.js"></script>
+</body>
+</html>

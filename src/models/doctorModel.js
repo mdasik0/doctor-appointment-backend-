@@ -19,6 +19,13 @@ const createDoctorProfile = async ({
       bio
     )
     VALUES ($1, $2, $3, $4, $5, $6)
+    ON CONFLICT (user_id) DO UPDATE SET
+      specialization = EXCLUDED.specialization,
+      qualification = EXCLUDED.qualification,
+      experience_years = EXCLUDED.experience_years,
+      consultation_fee = EXCLUDED.consultation_fee,
+      bio = EXCLUDED.bio,
+      updated_at = CURRENT_TIMESTAMP
     RETURNING *
   `;
 

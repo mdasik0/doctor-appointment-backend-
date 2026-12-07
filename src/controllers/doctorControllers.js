@@ -43,7 +43,7 @@ const createDoctor = async (req, res) => {
       });
     }
 
-    if (error.message === "Only patients can be promoted to doctors") {
+    if (error.message === "User is already a doctor") {
       return res.status(409).json({
         success: false,
         message: error.message,

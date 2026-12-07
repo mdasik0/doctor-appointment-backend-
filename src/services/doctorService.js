@@ -17,8 +17,8 @@ const createDoctor = async ({
     throw new Error("User not found");
   }
 
-  if (user.role !== "patient") {
-    throw new Error("Only patients can be promoted to doctors");
+  if (user.role === "doctor") {
+    throw new Error("User is already a doctor");
   }
 
   // Create profile and update role together
