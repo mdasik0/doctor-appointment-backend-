@@ -8,6 +8,8 @@ CREATE TABLE users (
     role VARCHAR(20) NOT NULL DEFAULT 'patient'
         CHECK (role IN ('patient', 'doctor', 'admin')),
 
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

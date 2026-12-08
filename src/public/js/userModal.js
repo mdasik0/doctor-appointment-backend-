@@ -1,12 +1,10 @@
 (function () {
   var detailsModal = document.getElementById("user-modal");
   var doctorModal = document.getElementById("doctor-modal");
-  var adminModal = document.getElementById("admin-modal");
   var patientModal = document.getElementById("patient-modal");
+  var activeModal = document.getElementById("active-modal");
+  var createAdminModal = document.getElementById("create-admin-modal");
 
-  var CONFIRM_KEYWORD = "ADMIN";
-
-  // ---------- generic open / close ----------
   function open(modal) {
     modal.hidden = false;
   }
@@ -16,29 +14,27 @@
   }
 
   function closeAll() {
-    [detailsModal, doctorModal, adminModal, patientModal].forEach(close);
+    [detailsModal, doctorModal, patientModal, activeModal, createAdminModal].forEach(
+      close
+    );
   }
 
-  // Every X button closes the modal it lives in
   document.querySelectorAll(".modal-close").forEach(function (btn) {
     btn.addEventListener("click", function () {
       close(btn.closest(".modal-overlay"));
     });
   });
 
-  // Click on the dark backdrop closes that modal
   document.querySelectorAll(".modal-overlay").forEach(function (overlay) {
     overlay.addEventListener("click", function (event) {
       if (event.target === overlay) close(overlay);
     });
   });
 
-  // Escape closes everything
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") closeAll();
   });
 
-  // ---------- user details modal ----------
   function formatDate(iso) {
     return iso ? new Date(iso).toLocaleString() : "—";
   }
@@ -46,7 +42,6 @@
   function openDetails(row) {
     var d = row.dataset;
 
-    // textContent (not innerHTML) so user data can never inject HTML
     document.getElementById("m-id").textContent = d.id;
     document.getElementById("m-name").textContent = d.name;
     document.getElementById("m-email").textContent = d.email;
@@ -58,7 +53,11 @@
     role.textContent = d.role;
     role.className = "badge badge-" + d.role;
 
-    // Doctor profile (only present for doctors)
+    var status = document.getElementById("m-status");
+    var isActive = d.active === "true";
+    status.textContent = isActive ? "active" : "inactive";
+    status.className = "badge badge-" + (isActive ? "active" : "inactive");
+
     var doctorSection = document.getElementById("m-doctor-section");
     var noProfile = document.getElementById("m-no-profile");
 
@@ -78,13 +77,12 @@
       noProfile.hidden = true;
     } else {
       doctorSection.hidden = true;
-      noProfile.hidden = d.role === "doctor"; // doctor without a profile row
+      noProfile.hidden = d.role === "doctor";
     }
 
     open(detailsModal);
   }
 
-  // ---------- promote to doctor modal ----------
   function openDoctorForm(row) {
     var form = document.getElementById("doctor-form");
 
@@ -96,7 +94,6 @@
     document.getElementById("d-specialization").focus();
   }
 
-  // ---------- change to patient modal (simple confirm) ----------
   function openPatientConfirm(row) {
     document.getElementById("patient-form").action =
       "/users/" + row.dataset.id + "/make-patient";
@@ -106,39 +103,52 @@
     open(patientModal);
   }
 
-  // ---------- promote to admin modal (type keyword to confirm) ----------
-  var confirmInput = document.getElementById("admin-confirm-input");
-  var confirmBtn = document.getElementById("admin-confirm-btn");
+  function openActiveConfirm(row, makeActive) {
+    document.getElementById("active-form").action =
+      "/users/" + row.dataset.id + "/active";
+    document.getElementById("active-form-value").value = makeActive
+      ? "true"
+      : "false";
 
-  function openAdminConfirm(row) {
-    var form = document.getElementById("admin-form");
+    document.getElementById("active-modal-title").textContent = makeActive
+      ? "Activate account?"
+      : "Deactivate account?";
 
-    form.action = "/users/" + row.dataset.id + "/make-admin";
-    document.getElementById("admin-modal-name").textContent = row.dataset.name;
+    document.getElementById("active-modal-text").textContent = makeActive
+      ? row.dataset.name + " will be able to log in again."
+      : row.dataset.name +
+        " will no longer be able to log in with the same credentials.";
 
-    confirmInput.value = "";
-    confirmBtn.disabled = true;
+    var btn = document.getElementById("active-confirm-btn");
+    btn.textContent = makeActive ? "Activate" : "Deactivate";
+    btn.className = makeActive ? "" : "btn-danger";
 
-    open(adminModal);
-    confirmInput.focus();
+    open(activeModal);
   }
 
-  // The button only unlocks when the exact keyword is typed.
-  // (The server checks the keyword again, so this is just for convenience.)
-  confirmInput.addEventListener("input", function () {
-    confirmBtn.disabled = confirmInput.value !== CONFIRM_KEYWORD;
-  });
+  var openCreateAdmin = document.getElementById("open-create-admin");
+  if (openCreateAdmin) {
+    openCreateAdmin.addEventListener("click", function () {
+      document.getElementById("create-admin-form").reset();
+      open(createAdminModal);
+      document.getElementById("a-name").focus();
+    });
+  }
 
-  // ---------- row + button clicks ----------
   document.querySelectorAll(".user-row").forEach(function (row) {
     row.addEventListener("click", function (event) {
       var actionBtn = event.target.closest("[data-action]");
 
       if (actionBtn) {
         if (actionBtn.dataset.action === "promote-doctor") openDoctorForm(row);
-        if (actionBtn.dataset.action === "promote-admin") openAdminConfirm(row);
         if (actionBtn.dataset.action === "make-patient") openPatientConfirm(row);
-        return; // don't also open the details modal
+        if (actionBtn.dataset.action === "deactivate") {
+          openActiveConfirm(row, false);
+        }
+        if (actionBtn.dataset.action === "activate") {
+          openActiveConfirm(row, true);
+        }
+        return;
       }
 
       openDetails(row);

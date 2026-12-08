@@ -84,8 +84,13 @@ const login = async (req, res) => {
   } catch (error) {
     console.error("Login error:", error.message);
 
+    const message =
+      error.message === "Account is inactive"
+        ? "This account is inactive. Contact an administrator."
+        : "Invalid email or password.";
+
     return res.status(401).render("auth/login", {
-      error: "Invalid email or password.",
+      error: message,
       message: null,
     });
   }
@@ -129,9 +134,7 @@ const dashboard = async (req, res) => {
   }
 };
 
-// GET /dashboard/users  -> user management table
-// TEMPORARY: every logged-in user can see this and promote patients.
-// Restrict this to admins later.
+// GET /dashboard/users  -> admin-only user management
 const userManagement = async (req, res) => {
   try {
     const user = await loadCurrentUser(req, res);
@@ -142,10 +145,19 @@ const userManagement = async (req, res) => {
 
     // Attach each doctor's profile to their user (null for non-doctors)
     const doctorByUserId = new Map(doctors.map((d) => [d.user_id, d]));
-    const users = allUsers.map((u) => ({
-      ...u,
-      doctor: doctorByUserId.get(u.id) || null,
-    }));
+
+    const users = [];
+    for (const u of allUsers) {
+      const hasPatients =
+        u.role === "doctor" ? await userModel.doctorHasPatients(u.id) : false;
+
+      users.push({
+        ...u,
+        doctor: doctorByUserId.get(u.id) || null,
+        hasPatients,
+        canRollbackToPatient: u.role === "doctor" && !hasPatients,
+      });
+    }
 
     return res.render("dashboard/users", {
       user,
@@ -160,19 +172,28 @@ const userManagement = async (req, res) => {
   }
 };
 
-// ---------- Role changes from the User Management page ----------
-// TEMPORARY: any logged-in user can change roles. Restrict to admins later.
+// ---------- Role changes from the User Management page (admin only) ----------
 
 const usersRedirect = (res, type, text) =>
   res.redirect(`/dashboard/users?${type}=${encodeURIComponent(text)}`);
 
-// Changing your own role could lock you out (e.g. the only admin demoting
-// themselves), so it is not allowed.
 const isSelf = (req) => Number(req.user.id) === Number(req.params.id);
 
-const SERVICE_ERRORS = ["User not found", "User is already a doctor"];
+const SERVICE_ERRORS = [
+  "User not found",
+  "User is already a doctor",
+  "Admin accounts cannot be changed to doctor",
+  "Admin accounts cannot have their role changed",
+  "Email is already registered",
+  "Name, email, mobile, and password are required",
+  "Password must be at least 6 characters",
+  "Doctor already has patients and cannot be rolled back. Set the account inactive instead.",
+  "You cannot change your own active status",
+  "User is already active",
+  "User is already inactive",
+];
 
-// Any non-doctor -> doctor (opens with the doctor profile form)
+// Patient (or non-doctor) -> doctor. Never promotes signup users to admin.
 const promoteUser = async (req, res) => {
   try {
     if (isSelf(req)) {
@@ -208,42 +229,41 @@ const promoteUser = async (req, res) => {
   }
 };
 
-// Any non-admin -> admin. The user must type the keyword "ADMIN" to confirm.
-// The keyword is checked here on the server too, not only in the browser.
-const promoteToAdmin = async (req, res) => {
+// Create a brand-new admin account (not a promotion of an existing user).
+const createAdmin = async (req, res) => {
   try {
-    if (isSelf(req)) {
-      return usersRedirect(res, "error", "You can't change your own role.");
+    const { name, email, mobile, password, confirmPassword } = req.body;
+
+    if (password !== confirmPassword) {
+      return usersRedirect(res, "error", "Passwords do not match.");
     }
 
-    if (req.body.confirmation !== "ADMIN") {
-      return usersRedirect(
-        res,
-        "error",
-        'Confirmation failed. Type "ADMIN" to confirm.'
-      );
-    }
+    const admin = await userService.createAdminUser({
+      name,
+      email,
+      mobile,
+      password,
+    });
 
-    const target = await userModel.findUserById(req.params.id);
-
-    if (!target) {
-      return usersRedirect(res, "error", "User not found");
-    }
-
-    if (target.role === "admin") {
-      return usersRedirect(res, "error", "User is already an admin.");
-    }
-
-    await userService.updateUserRole({ id: target.id, role: "admin" });
-
-    return usersRedirect(res, "message", `${target.name} is now an admin.`);
+    return usersRedirect(
+      res,
+      "message",
+      `Admin account created for ${admin.name}.`
+    );
   } catch (error) {
-    console.error("Promote to admin error:", error.message);
-    return usersRedirect(res, "error", "Unable to change this user's role.");
+    console.error("Create admin error:", error.message);
+
+    return usersRedirect(
+      res,
+      "error",
+      SERVICE_ERRORS.includes(error.message)
+        ? error.message
+        : "Unable to create admin account."
+    );
   }
 };
 
-// Any non-patient -> patient (simple confirm, no keyword)
+// Doctor -> patient only when the doctor has no patients yet.
 const makePatient = async (req, res) => {
   try {
     if (isSelf(req)) {
@@ -256,6 +276,14 @@ const makePatient = async (req, res) => {
       return usersRedirect(res, "error", "User not found");
     }
 
+    if (target.role === "admin") {
+      return usersRedirect(
+        res,
+        "error",
+        "Admin accounts cannot have their role changed"
+      );
+    }
+
     if (target.role === "patient") {
       return usersRedirect(res, "error", "User is already a patient.");
     }
@@ -265,7 +293,41 @@ const makePatient = async (req, res) => {
     return usersRedirect(res, "message", `${target.name} is now a patient.`);
   } catch (error) {
     console.error("Make patient error:", error.message);
-    return usersRedirect(res, "error", "Unable to change this user's role.");
+    return usersRedirect(
+      res,
+      "error",
+      SERVICE_ERRORS.includes(error.message)
+        ? error.message
+        : "Unable to change this user's role."
+    );
+  }
+};
+
+// Active users can log in; inactive users keep data but cannot authenticate.
+const setUserActiveStatus = async (req, res) => {
+  try {
+    const isActive = req.body.isActive === "true" || req.body.isActive === true;
+
+    const target = await userService.setUserActive({
+      id: req.params.id,
+      isActive,
+      actorId: req.user.id,
+    });
+
+    return usersRedirect(
+      res,
+      "message",
+      `${target.name} is now ${isActive ? "active" : "inactive"}.`
+    );
+  } catch (error) {
+    console.error("Set active status error:", error.message);
+    return usersRedirect(
+      res,
+      "error",
+      SERVICE_ERRORS.includes(error.message)
+        ? error.message
+        : "Unable to update account status."
+    );
   }
 };
 
@@ -287,7 +349,8 @@ module.exports = {
   dashboard,
   userManagement,
   promoteUser,
-  promoteToAdmin,
+  createAdmin,
   makePatient,
+  setUserActiveStatus,
   logout,
 };

@@ -5,6 +5,9 @@ const errorStatus = {
   "User not found": 404,
   "Invalid role": 400,
   "Use POST /api/doctors to promote a user to doctor": 400,
+  "Cannot promote to admin. Create an admin account instead.": 400,
+  "Admin accounts cannot have their role changed": 403,
+  "Doctor already has patients and cannot be rolled back. Set the account inactive instead.": 409,
 };
 
 const isValidId = (id) => Number.isInteger(Number(id)) && Number(id) > 0;

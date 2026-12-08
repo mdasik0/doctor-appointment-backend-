@@ -68,6 +68,13 @@ const login = async (req, res) => {
           message: error.message,
         });
       }
+
+      if (error.message === "Account is inactive") {
+        return res.status(403).json({
+          success: false,
+          message: error.message,
+        });
+      }
   
       console.error(error);
   

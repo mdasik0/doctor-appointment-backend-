@@ -5,9 +5,11 @@
     <a href="/dashboard" class="<%= active === 'dashboard' ? 'active' : '' %>">
       Dashboard
     </a>
-    <a href="/dashboard/users" class="<%= active === 'users' ? 'active' : '' %>">
-      User Management
-    </a>
+    <% if (user.role === "admin") { %>
+      <a href="/dashboard/users" class="<%= active === 'users' ? 'active' : '' %>">
+        User Management
+      </a>
+    <% } %>
   </nav>
 
   <div class="sidebar-footer">

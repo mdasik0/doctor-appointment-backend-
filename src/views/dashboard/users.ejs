@@ -11,8 +11,15 @@
     <%- include('../partials/sidebar', { active, user }) %>
 
     <main class="main-content">
-      <h1>User Management</h1>
-      <p class="subtitle"><%= users.length %> user(s) in the system.</p>
+      <div class="page-header">
+        <div>
+          <h1>User Management</h1>
+          <p class="subtitle"><%= users.length %> user(s) in the system.</p>
+        </div>
+        <button type="button" class="btn-warning" id="open-create-admin">
+          Create admin
+        </button>
+      </div>
 
       <% if (message) { %>
         <div class="success-message"><%= message %></div>
@@ -30,8 +37,9 @@
               <th>Email</th>
               <th>Mobile</th>
               <th>Role</th>
+              <th>Status</th>
               <th>Joined</th>
-              <th>Change role to</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -42,6 +50,8 @@
                   data-email="<%= u.email %>"
                   data-mobile="<%= u.mobile %>"
                   data-role="<%= u.role %>"
+                  data-active="<%= u.is_active ? 'true' : 'false' %>"
+                  data-has-patients="<%= u.hasPatients ? 'true' : 'false' %>"
                   data-created="<%= new Date(u.created_at).toISOString() %>"
                   data-updated="<%= u.updated_at ? new Date(u.updated_at).toISOString() : '' %>"
                   data-doctor="<%= u.doctor ? JSON.stringify(u.doctor) : '' %>">
@@ -50,17 +60,34 @@
                 <td><%= u.email %></td>
                 <td><%= u.mobile %></td>
                 <td><span class="badge badge-<%= u.role %>"><%= u.role %></span></td>
+                <td>
+                  <span class="badge badge-<%= u.is_active ? 'active' : 'inactive' %>">
+                    <%= u.is_active ? 'active' : 'inactive' %>
+                  </span>
+                </td>
                 <td><%= new Date(u.created_at).toLocaleDateString() %></td>
                 <td class="row-actions">
-                  <%# Show a button for every role except the user's current one %>
-                  <% if (u.role !== "patient") { %>
-                    <button type="button" class="btn-small btn-secondary" data-action="make-patient">Patient</button>
+                  <% if (u.role === "admin") { %>
+                    <span class="muted">Role locked</span>
+                  <% } else { %>
+                    <% if (u.role === "doctor") { %>
+                      <% if (u.canRollbackToPatient) { %>
+                        <button type="button" class="btn-small btn-secondary" data-action="make-patient">Patient</button>
+                      <% } else { %>
+                        <span class="muted" title="Doctor already has patients">No rollback</span>
+                      <% } %>
+                    <% } %>
+                    <% if (u.role !== "doctor") { %>
+                      <button type="button" class="btn-small" data-action="promote-doctor">Doctor</button>
+                    <% } %>
                   <% } %>
-                  <% if (u.role !== "doctor") { %>
-                    <button type="button" class="btn-small" data-action="promote-doctor">Doctor</button>
-                  <% } %>
-                  <% if (u.role !== "admin") { %>
-                    <button type="button" class="btn-small btn-warning" data-action="promote-admin">Admin</button>
+
+                  <% if (Number(u.id) !== Number(user.id)) { %>
+                    <% if (u.is_active) { %>
+                      <button type="button" class="btn-small btn-danger" data-action="deactivate">Deactivate</button>
+                    <% } else { %>
+                      <button type="button" class="btn-small btn-secondary" data-action="activate">Activate</button>
+                    <% } %>
                   <% } %>
                 </td>
               </tr>
@@ -88,13 +115,14 @@
         <dd id="m-mobile"></dd>
         <dt>Role</dt>
         <dd><span id="m-role" class="badge"></span></dd>
+        <dt>Status</dt>
+        <dd><span id="m-status" class="badge"></span></dd>
         <dt>Joined</dt>
         <dd id="m-created"></dd>
         <dt>Last updated</dt>
         <dd id="m-updated"></dd>
       </dl>
 
-      <!-- Shown only for doctors -->
       <div id="m-doctor-section" hidden>
         <h3>Doctor profile</h3>
         <dl class="detail-list">
@@ -163,22 +191,47 @@
     </div>
   </div>
 
-  <!-- Promote to admin: confirmation modal -->
-  <div class="modal-overlay" id="admin-modal" hidden>
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title">
+  <!-- Activate / deactivate confirm -->
+  <div class="modal-overlay" id="active-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="active-modal-title">
       <button type="button" class="modal-close" data-close aria-label="Close">&times;</button>
-      <h2 id="admin-modal-title">Are you sure?</h2>
+      <h2 id="active-modal-title">Update account status?</h2>
+      <p class="subtitle" id="active-modal-text"></p>
+
+      <form id="active-form" method="POST">
+        <input type="hidden" name="isActive" id="active-form-value">
+        <button type="submit" id="active-confirm-btn">Confirm</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Create new admin account (not a promotion) -->
+  <div class="modal-overlay" id="create-admin-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="create-admin-title">
+      <button type="button" class="modal-close" data-close aria-label="Close">&times;</button>
+      <h2 id="create-admin-title">Create admin account</h2>
       <p class="subtitle">
-        <strong id="admin-modal-name"></strong> will get full admin access.
-        Type <strong>ADMIN</strong> below to confirm.
+        Admins are not promoted from signup users. Create a new admin account here,
+        or insert one directly in the database.
       </p>
 
-      <form id="admin-form" method="POST">
-        <input type="text" id="admin-confirm-input" name="confirmation"
-               placeholder="Type ADMIN" autocomplete="off">
-        <button type="submit" class="btn-danger" id="admin-confirm-btn" disabled>
-          Promote to admin
-        </button>
+      <form id="create-admin-form" method="POST" action="/users/create-admin">
+        <label for="a-name">Name *</label>
+        <input type="text" id="a-name" name="name" required>
+
+        <label for="a-email">Email *</label>
+        <input type="email" id="a-email" name="email" required>
+
+        <label for="a-mobile">Mobile *</label>
+        <input type="text" id="a-mobile" name="mobile" required>
+
+        <label for="a-password">Password *</label>
+        <input type="password" id="a-password" name="password" minlength="6" required>
+
+        <label for="a-confirm">Confirm password *</label>
+        <input type="password" id="a-confirm" name="confirmPassword" minlength="6" required>
+
+        <button type="submit" class="btn-warning">Create admin</button>
       </form>
     </div>
   </div>

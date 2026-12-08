@@ -8,7 +8,8 @@
     "start": "node src/app.js",
     "setup": "node scripts/setup.js",
     "migrate": "node scripts/migrate.js",
-    "migrate:doctor": "node scripts/runMigration.js"
+    "migrate:doctor": "node scripts/runMigration.js 002_create_doctor_profiles.sql",
+    "migrate:active": "node scripts/runMigration.js 003_add_user_is_active.sql"
   },
   "author": "",
   "license": "ISC",

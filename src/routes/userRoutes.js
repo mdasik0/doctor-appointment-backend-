@@ -5,9 +5,8 @@ const authorize = require("../middleware/authorize");
 
 const router = express.Router();
 
-// TEMPORARY: any logged-in user can list/view users. Restrict to admin later.
-router.get("/", authenticate, userController.getAllUsers);
-router.get("/:id", authenticate, userController.getUserById);
+router.get("/", authenticate, authorize("admin"), userController.getAllUsers);
+router.get("/:id", authenticate, authorize("admin"), userController.getUserById);
 
 // Admin only: change a user's role
 router.put(

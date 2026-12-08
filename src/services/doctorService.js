@@ -17,6 +17,10 @@ const createDoctor = async ({
     throw new Error("User not found");
   }
 
+  if (user.role === "admin") {
+    throw new Error("Admin accounts cannot be changed to doctor");
+  }
+
   if (user.role === "doctor") {
     throw new Error("User is already a doctor");
   }
